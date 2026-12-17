@@ -4,8 +4,8 @@ A Plasma 6 battery widget for Apple Silicon Macs running Asahi Linux. It shows t
 battery level, lets you pick the power profile and has a switch for battery protection,
 which stops charging at 80%.
 
-Turning protection off asks how long for: until tomorrow (the default), until next week,
-or indefinitely. A user timer turns it back on when the time is up, even if the widget
+Turning protection off opens a window that asks how long for: until tomorrow (the
+default), until next week, or indefinitely. A user timer turns it back on when the time is up, even if the widget
 is not on the panel.
 
 ## Pieces
@@ -33,5 +33,7 @@ kwriteconfig6 --file powerdevilrc --group Battery --group Performance --key Powe
 ./install.sh
 ```
 
-Set `BATTERY_CARE_LIMIT` in the environment to use a limit other than 80. The Apple SMC
-may only accept 80 and 100.
+The gear in the popup opens the settings: the charge limit (60 to 95%; charging starts
+again 5 points below it), the default length of a pause, whether the icon shows the number
+and the limit mark, and the automatic power profile on battery and on AC. The limit is
+stored in `~/.config/battery-care.conf`, so the timer uses it too.
