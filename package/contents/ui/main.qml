@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import QtQuick.Controls as QQC2
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
@@ -15,7 +16,10 @@ PlasmoidItem {
     property bool askingPause: false
 
     readonly property int capacity: info.capacity ?? 0
-    readonly property bool pluggedIn: info.status !== undefined && info.status !== "Discharging"
+    readonly property bool pluggedIn: info.acOnline === true
+    readonly property color levelColor: capacity <= 15 ? Kirigami.Theme.negativeTextColor
+        : capacity <= 30 ? Kirigami.Theme.neutralTextColor
+        : Kirigami.Theme.positiveTextColor
     readonly property string batteryIcon: {
         const level = String(Math.min(100, Math.round(capacity / 10) * 10)).padStart(3, "0");
         return "battery-" + level + (pluggedIn ? "-charging" : "");
@@ -44,6 +48,8 @@ PlasmoidItem {
             return t ? i18n("Charging, full in %1", t) : i18n("Charging");
         }
         case "Discharging": {
+            if (pluggedIn && info.protected && capacity > info.threshold)
+                return i18n("Plugged in, running on battery down to %1%", info.threshold);
             const t = duration(info.timeToEmpty);
             return t ? i18n("%1 left", t) : i18n("On battery");
         }
@@ -113,37 +119,100 @@ PlasmoidItem {
 
     compactRepresentation: MouseArea {
         id: compact
-        Layout.minimumWidth: row.implicitWidth
-        Layout.preferredWidth: row.implicitWidth
+        Layout.minimumWidth: battery.width + Kirigami.Units.smallSpacing * 2
+        Layout.preferredWidth: Layout.minimumWidth
         hoverEnabled: true
         onClicked: root.expanded = !root.expanded
 
-        RowLayout {
-            id: row
-            anchors.fill: parent
-            spacing: Kirigami.Units.smallSpacing
+        Item {
+            id: battery
+            readonly property real line: Math.max(1, Math.round(height / 12))
+            anchors.centerIn: parent
+            height: Math.round(Math.min(compact.height * 0.62, Kirigami.Units.gridUnit * 1.5))
+            width: Math.round(height * 2.4) + nub.width
 
-            Kirigami.Icon {
-                Layout.preferredWidth: Math.min(compact.height, Kirigami.Units.iconSizes.medium)
-                Layout.preferredHeight: Layout.preferredWidth
-                source: root.batteryIcon
-                fallback: "battery"
-                active: compact.containsMouse
+            Rectangle {
+                id: body
+                width: parent.width - nub.width
+                height: parent.height
+                radius: height * 0.22
+                color: "transparent"
+                border.width: battery.line
+                border.color: Kirigami.Theme.textColor
 
-                Kirigami.Icon {
-                    visible: root.info.protected === true
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    width: parent.width / 2
-                    height: width
-                    source: "security-high-symbolic"
+                Item {
+                    id: inner
+                    anchors.fill: parent
+                    anchors.margins: battery.line * 2
+
+                    Rectangle {
+                        width: inner.width * Math.max(0, Math.min(100, root.capacity)) / 100
+                        height: inner.height
+                        radius: Math.max(0, body.radius - battery.line * 2)
+                        color: root.levelColor
+                    }
+
+                    // Where charging stops while protection is on.
+                    Rectangle {
+                        visible: root.info.protected === true
+                        x: inner.width * (root.info.threshold ?? 100) / 100 - width / 2
+                        width: battery.line * 2
+                        height: inner.height
+                        color: Kirigami.Theme.textColor
+                        border.width: 1
+                        border.color: Qt.rgba(0, 0, 0, 0.6)
+                    }
+                }
+
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 1
+
+                    Shape {
+                        id: bolt
+                        visible: root.pluggedIn
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: label.font.pixelSize
+                        width: height * 0.62
+                        preferredRendererType: Shape.CurveRenderer
+
+                        ShapePath {
+                            scale: Qt.size(bolt.width / 10, bolt.height / 16)
+                            strokeWidth: 1.5
+                            strokeColor: root.info.status === "Charging" ? Qt.rgba(0, 0, 0, 0.7) : "white"
+                            fillColor: root.info.status === "Charging" ? "white" : "transparent"
+                            joinStyle: ShapePath.RoundJoin
+                            startX: 6; startY: 0
+                            PathLine { x: 0; y: 9 }
+                            PathLine { x: 4.5; y: 9 }
+                            PathLine { x: 3.5; y: 16 }
+                            PathLine { x: 10; y: 6.5 }
+                            PathLine { x: 5.5; y: 6.5 }
+                            PathLine { x: 6; y: 0 }
+                        }
+                    }
+
+                    Text {
+                        id: label
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.capacity + "%"
+                        color: "white"
+                        style: Text.Outline
+                        styleColor: Qt.rgba(0, 0, 0, 0.7)
+                        font.bold: true
+                        font.pixelSize: Math.round(body.height * 0.58)
+                    }
                 }
             }
 
-            PlasmaComponents3.Label {
-                text: i18n("%1%", root.capacity)
-                Layout.fillHeight: true
-                verticalAlignment: Text.AlignVCenter
+            Rectangle {
+                id: nub
+                anchors.left: body.right
+                anchors.verticalCenter: body.verticalCenter
+                width: Math.max(2, Math.round(body.height * 0.14))
+                height: Math.round(body.height * 0.42)
+                radius: width / 2
+                color: Kirigami.Theme.textColor
             }
         }
     }
@@ -173,8 +242,8 @@ PlasmoidItem {
                     text: root.statusText()
                 }
                 PlasmaComponents3.Label {
-                    visible: (root.info.powerMicroWatts ?? 0) > 0
-                    text: i18n("%1 W", ((root.info.powerMicroWatts ?? 0) / 1e6).toFixed(1))
+                    visible: (root.info.powerMicroWatts ?? 0) !== 0
+                    text: i18n("%1 W", Math.abs((root.info.powerMicroWatts ?? 0) / 1e6).toFixed(1))
                     opacity: 0.7
                 }
             }

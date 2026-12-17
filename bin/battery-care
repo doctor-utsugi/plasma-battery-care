@@ -3,6 +3,7 @@
 set -euo pipefail
 
 BAT=${BATTERY_CARE_DEVICE:-/sys/class/power_supply/macsmc-battery}
+AC=${BATTERY_CARE_AC:-/sys/class/power_supply/macsmc-ac}
 LIMIT=${BATTERY_CARE_LIMIT:-80}
 STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/battery-care
 PAUSE_FILE=$STATE_DIR/paused-until
@@ -74,8 +75,9 @@ status() {
     printf '{"capacity":%s,"status":"%s","powerMicroWatts":%s,"timeToEmpty":%s,"timeToFull":%s,' \
         "$(read_attr capacity)" "$(read_attr status Unknown)" "$(read_attr power_now)" \
         "$(read_attr time_to_empty_now)" "$(read_attr time_to_full_now)"
-    printf '"health":%s,"cycles":%s,' \
-        "$(( $(read_attr energy_full) * 100 / $(read_attr energy_full_design 1) ))" "$(read_attr cycle_count)"
+    printf '"health":%s,"cycles":%s,"acOnline":%s,' \
+        "$(( $(read_attr energy_full) * 100 / $(read_attr energy_full_design 1) ))" "$(read_attr cycle_count)" \
+        "$( [[ $(cat "$AC/online" 2>/dev/null) == 1 ]] && echo true || echo false )"
     printf '"profile":"%s","limit":%s,"threshold":%s,"protected":%s,"pausedUntil":%s}\n' \
         "$(current_profile)" "$LIMIT" "$threshold" "$protected" "$paused"
 }
