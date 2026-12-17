@@ -62,7 +62,7 @@ Item {
             anchors.verticalCenterOffset: 0.3 * glyph.k
             text: glyph.capacity
             color: glyph.fg
-            renderType: Text.QtRendering
+            renderType: Text.CurveRendering
             font.bold: true
             font.pixelSize: Math.round(11.5 * glyph.k)
             font.letterSpacing: -0.5 * glyph.k
@@ -99,7 +99,7 @@ Item {
                 y: label.y
                 text: label.text
                 color: glyph.ink
-                renderType: Text.QtRendering
+                renderType: Text.CurveRendering
                 font: label.font
             }
 

@@ -5,9 +5,18 @@ cd "$(dirname "$0")"
 
 install -Dm755 bin/battery-care "$HOME/.local/bin/battery-care"
 
-sudo install -Dm644 system/90-battery-care.rules /etc/udev/rules.d/90-battery-care.rules
-sudo udevadm control --reload
-sudo udevadm trigger --action=change --subsystem-match=power_supply
+if compgen -G "/sys/class/power_supply/*/charge_control_end_threshold" >/dev/null; then
+    group=wheel
+    getent group wheel >/dev/null || group=sudo
+    rules=$(mktemp)
+    sed "s/@GROUP@/$group/g" system/90-battery-care.rules > "$rules"
+    sudo install -Dm644 "$rules" /etc/udev/rules.d/90-battery-care.rules
+    rm -f "$rules"
+    sudo udevadm control --reload
+    sudo udevadm trigger --action=change --subsystem-match=power_supply
+else
+    echo "This battery has no charge limit: protection stays hidden."
+fi
 
 install -Dm644 systemd/battery-care-check.service "$HOME/.config/systemd/user/battery-care-check.service"
 install -Dm644 systemd/battery-care-check.timer "$HOME/.config/systemd/user/battery-care-check.timer"

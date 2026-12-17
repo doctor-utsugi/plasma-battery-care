@@ -17,6 +17,8 @@ KCM.SimpleKCM {
     readonly property string helper: "$HOME/.local/bin/battery-care"
     property var system: null
     property int chargeLimit: 80
+    property bool supported: true
+    property bool restarts: true
     property bool saverOnBattery: true
     property bool balancedOnAc: true
 
@@ -51,6 +53,8 @@ KCM.SimpleKCM {
             try {
                 const s = JSON.parse(data.stdout);
                 page.chargeLimit = Math.max(60, Math.min(95, s.limit));
+                page.supported = s.supported !== false;
+                page.restarts = s.restartBelow !== null && s.restartBelow !== undefined;
                 page.saverOnBattery = s.saverOnBattery;
                 page.balancedOnAc = s.balancedOnAc;
                 page.system = { limit: page.chargeLimit, saverOnBattery: s.saverOnBattery, balancedOnAc: s.balancedOnAc };
@@ -67,6 +71,7 @@ KCM.SimpleKCM {
 
         RowLayout {
             Kirigami.FormData.label: i18n("Charge limit:")
+            visible: page.supported
             QQC2.Slider {
                 id: limit
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 12
@@ -84,12 +89,16 @@ KCM.SimpleKCM {
         }
 
         QQC2.Label {
-            text: i18n("Stops charging here and starts again below %1%. The same limit as in System Settings.", page.chargeLimit - 5)
+            visible: page.supported
+            text: page.restarts
+                ? i18n("Stops charging here and starts again below %1%. The same limit as in System Settings.", page.chargeLimit - 5)
+                : i18n("Stops charging here. The same limit as in System Settings.")
             opacity: 0.7
         }
 
         QQC2.ComboBox {
             Kirigami.FormData.label: i18n("When pausing, default to:")
+            visible: page.supported
             textRole: "text"
             valueRole: "value"
             model: [

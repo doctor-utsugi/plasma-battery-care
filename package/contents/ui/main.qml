@@ -18,6 +18,7 @@ PlasmoidItem {
     readonly property var acData: power.data["AC Adapter"]
     readonly property bool pluggedIn: acData && acData["Plugged in"] !== undefined ? acData["Plugged in"] : info.acOnline === true
     readonly property bool charging: info.status === "Charging"
+    readonly property bool supported: info.supported !== false
 
     function run(args) {
         exec.connectSource(helper + " " + args);
@@ -96,19 +97,19 @@ PlasmoidItem {
 
     Plasmoid.icon: "battery-" + String(Math.min(100, Math.round(capacity / 10) * 10)).padStart(3, "0") + (pluggedIn ? "-charging" : "")
     toolTipMainText: i18n("Battery %1%", capacity)
-    toolTipSubText: statusText() + "\n" + i18n("Protection: %1", protectionText())
+    toolTipSubText: supported ? statusText() + "\n" + i18n("Protection: %1", protectionText()) : statusText()
 
     Plasmoid.contextualActions: [
         PlasmaCore.Action {
             text: i18n("Turn Protection Off…")
             icon.name: "security-low"
-            visible: root.info.protected === true
+            visible: root.supported && root.info.protected === true
             onTriggered: root.askToPause()
         },
         PlasmaCore.Action {
             text: i18n("Turn Protection On")
             icon.name: "security-high"
-            visible: root.info.protected === false
+            visible: root.supported && root.info.protected === false
             onTriggered: root.run("protect on")
         }
     ]
@@ -282,12 +283,16 @@ PlasmoidItem {
             }
         }
 
-        Kirigami.Separator { Layout.fillWidth: true }
+        Kirigami.Separator {
+            Layout.fillWidth: true
+            visible: root.supported
+        }
 
         RowLayout {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.largeSpacing
             spacing: Kirigami.Units.largeSpacing
+            visible: root.supported
 
             Kirigami.Icon {
                 source: root.info.protected ? "security-high" : "security-low"

@@ -2,8 +2,18 @@
 # Battery status, charge limit and power profile helper for the Battery Care plasmoid.
 set -euo pipefail
 
-BAT=${BATTERY_CARE_DEVICE:-/sys/class/power_supply/macsmc-battery}
-AC=${BATTERY_CARE_AC:-/sys/class/power_supply/macsmc-ac}
+find_supply() {
+    local dev
+    for dev in /sys/class/power_supply/*; do
+        [[ $(cat "$dev/type" 2>/dev/null) == "$1" && $(cat "$dev/scope" 2>/dev/null) != Device ]] || continue
+        echo "$dev"
+        return
+    done
+    echo /nonexistent
+}
+
+BAT=${BATTERY_CARE_DEVICE:-$(find_supply Battery)}
+AC=${BATTERY_CARE_AC:-$(find_supply Mains)}
 CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}/battery-care.conf
 LIMIT=80
 # shellcheck source=/dev/null
@@ -11,6 +21,7 @@ LIMIT=80
 LIMIT=${BATTERY_CARE_LIMIT:-$LIMIT}
 STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/battery-care
 PAUSE_FILE=$STATE_DIR/paused-until
+APPLIED_FILE=$STATE_DIR/applied
 THRESHOLD=$BAT/charge_control_end_threshold
 
 PPD=(net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile)
@@ -31,10 +42,89 @@ EOF
 
 read_attr() { cat "$BAT/$1" 2>/dev/null || echo "${2:-0}"; }
 
+supported() { [[ -e $THRESHOLD ]]; }
+
+require_support() {
+    supported || { echo "battery-care: this battery has no charge limit" >&2; exit 1; }
+}
+
 set_threshold() {
+    require_support
     if ! echo "$1" > "$THRESHOLD" 2>/dev/null; then
         echo "battery-care: cannot write $THRESHOLD (is the udev rule installed?)" >&2
         exit 1
+    fi
+    mkdir -p "$STATE_DIR"
+    echo "$1" > "$APPLIED_FILE"
+    # Keep System Settings' copy of the limit in step where PowerDevil stores one.
+    if [[ -n $(kreadconfig6 --file powerdevilrc --group BatteryManagement --key BatteryChargeStopThreshold 2>/dev/null) ]]; then
+        kwriteconfig6 --file powerdevilrc --group BatteryManagement --key BatteryChargeStopThreshold "$1"
+    fi
+}
+
+boot_time() { awk '/^btime/ {print $2}' /proc/stat; }
+
+# Reconcile the limit in sysfs with the last one this helper applied: a reset at boot is
+# undone, a change made elsewhere (System Settings) is adopted.
+sync_state() {
+    supported || return 0
+    local threshold applied
+    threshold=$(read_attr charge_control_end_threshold 100)
+    [[ -f $APPLIED_FILE ]] || { mkdir -p "$STATE_DIR"; echo "$threshold" > "$APPLIED_FILE"; return 0; }
+    applied=$(<"$APPLIED_FILE")
+    (( threshold == applied )) && return 0
+    if (( threshold == 100 && applied < 100 )) && (( $(stat -c %Y "$APPLIED_FILE") < $(boot_time) )); then
+        set_threshold "$applied"
+        return 0
+    fi
+    echo "$threshold" > "$APPLIED_FILE"
+    if (( threshold == 100 )); then
+        [[ -f $PAUSE_FILE ]] || echo forever > "$PAUSE_FILE"
+    else
+        rm -f "$PAUSE_FILE"
+        if (( threshold != LIMIT && threshold >= 50 )); then
+            LIMIT=$threshold
+            save_limit
+        fi
+    fi
+}
+
+# Prints numerator/denominator of two sysfs attributes, scaled, or the fallback.
+ratio() {
+    local num den
+    num=$(read_attr "$1" 0); den=$(read_attr "$2" 0)
+    (( den > 0 )) && echo $(( num * $3 / den )) || echo "${4:-0}"
+}
+
+power_uw() {
+    if [[ -e $BAT/power_now ]]; then
+        read_attr power_now
+    else
+        local current voltage
+        current=$(read_attr current_now); voltage=$(read_attr voltage_now)
+        echo $(( current * voltage / 1000000 ))
+    fi
+}
+
+# Seconds to empty or to full, from the kernel or from the charge and the current draw.
+time_to() {
+    if [[ -e $BAT/time_to_${1}_now ]]; then read_attr "time_to_${1}_now"; return; fi
+    local now full rate
+    if [[ -e $BAT/energy_now ]]; then
+        now=$(read_attr energy_now); full=$(read_attr energy_full); rate=$(read_attr power_now)
+    else
+        now=$(read_attr charge_now); full=$(read_attr charge_full); rate=$(read_attr current_now)
+    fi
+    rate=${rate#-}
+    (( rate > 0 )) || { echo 0; return; }
+    if [[ $1 == empty ]]; then echo $(( now * 3600 / rate )); else echo $(( (full - now) * 3600 / rate )); fi
+}
+
+health() {
+    if [[ -e $BAT/energy_full_design ]]; then
+        ratio energy_full energy_full_design 100 100
+    else
+        ratio charge_full charge_full_design 100 100
     fi
 }
 
@@ -43,6 +133,7 @@ current_profile() {
 }
 
 protect_on() {
+    require_support
     set_threshold "$LIMIT"
     rm -f "$PAUSE_FILE"
 }
@@ -55,6 +146,7 @@ protect_off() {
         forever) until=forever ;;
         *) usage >&2; exit 2 ;;
     esac
+    require_support
     set_threshold 100
     mkdir -p "$STATE_DIR"
     echo "$until" > "$PAUSE_FILE"
@@ -62,6 +154,7 @@ protect_off() {
 
 set_limit() {
     [[ ${1:-} =~ ^[0-9]+$ ]] && (( $1 >= 50 && $1 <= 99 )) || { usage >&2; exit 2; }
+    require_support
     local threshold
     threshold=$(read_attr charge_control_end_threshold 100)
     LIMIT=$1
@@ -100,6 +193,7 @@ powerdevil_profile() {
 }
 
 check() {
+    sync_state
     [[ -f $PAUSE_FILE ]] || return 0
     local until
     until=$(<"$PAUSE_FILE")
@@ -109,15 +203,12 @@ check() {
 }
 
 status() {
-    local threshold protected paused="null"
+    local threshold protected=false paused="null" restart="null"
+    sync_state
     threshold=$(read_attr charge_control_end_threshold 100)
-    protected=false
-    if (( threshold < 100 )); then
-        protected=true
-        if (( threshold != LIMIT && threshold >= 50 )); then
-            LIMIT=$threshold
-            save_limit
-        fi
+    (( threshold < 100 )) && protected=true
+    if [[ -e $BAT/charge_control_start_threshold ]] && (( $(read_attr charge_control_start_threshold) > 0 )); then
+        restart=$(read_attr charge_control_start_threshold)
     fi
     if [[ $protected == false && -f $PAUSE_FILE ]]; then
         local until
@@ -125,16 +216,16 @@ status() {
         if [[ $until == forever ]]; then paused='"forever"'; else paused=$until; fi
     fi
     printf '{"capacity":%s,"status":"%s","powerMicroWatts":%s,"timeToEmpty":%s,"timeToFull":%s,' \
-        "$(read_attr capacity)" "$(read_attr status Unknown)" "$(read_attr power_now)" \
-        "$(read_attr time_to_empty_now)" "$(read_attr time_to_full_now)"
+        "$(read_attr capacity)" "$(read_attr status Unknown)" "$(power_uw)" \
+        "$(time_to empty)" "$(time_to full)"
     printf '"health":%s,"cycles":%s,"acOnline":%s,' \
-        "$(( $(read_attr energy_full) * 100 / $(read_attr energy_full_design 1) ))" "$(read_attr cycle_count)" \
+        "$(health)" "$(read_attr cycle_count)" \
         "$( [[ $(cat "$AC/online" 2>/dev/null) == 1 ]] && echo true || echo false )"
     printf '"saverOnBattery":%s,"balancedOnAc":%s,' \
         "$( [[ $(powerdevil_profile Battery) == power-saver ]] && echo true || echo false )" \
         "$( [[ $(powerdevil_profile AC) == balanced ]] && echo true || echo false )"
-    printf '"profile":"%s","limit":%s,"threshold":%s,"protected":%s,"pausedUntil":%s}\n' \
-        "$(current_profile)" "$LIMIT" "$threshold" "$protected" "$paused"
+    printf '"profile":"%s","limit":%s,"threshold":%s,"restartBelow":%s,"supported":%s,"protected":%s,"pausedUntil":%s}\n' \
+        "$(current_profile)" "$LIMIT" "$threshold" "$restart" "$(supported && echo true || echo false)" "$protected" "$paused"
 }
 
 case "${1:-}" in
