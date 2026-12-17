@@ -16,7 +16,8 @@ PlasmoidItem {
     property bool askingPause: false
 
     readonly property int capacity: info.capacity ?? 0
-    readonly property bool pluggedIn: info.acOnline === true
+    readonly property var acData: power.data["AC Adapter"]
+    readonly property bool pluggedIn: acData && acData["Plugged in"] !== undefined ? acData["Plugged in"] : info.acOnline === true
     readonly property color levelColor: capacity <= 15 ? Kirigami.Theme.negativeTextColor
         : capacity <= 30 ? Kirigami.Theme.neutralTextColor
         : Kirigami.Theme.positiveTextColor
@@ -107,6 +108,14 @@ PlasmoidItem {
                 root.refresh();
             }
         }
+    }
+
+    // Plasma pushes charger and battery changes here, so the icon updates at once.
+    P5Support.DataSource {
+        id: power
+        engine: "powermanagement"
+        connectedSources: ["AC Adapter", "Battery"]
+        onNewData: root.refresh()
     }
 
     Timer {
