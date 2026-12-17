@@ -4,11 +4,6 @@
       xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
   <kcfgfile name=""/>
   <group name="General">
-    <entry name="chargeLimit" type="Int">
-      <default>80</default>
-      <min>60</min>
-      <max>95</max>
-    </entry>
     <entry name="defaultPause" type="String">
       <default>day</default>
     </entry>
@@ -16,12 +11,6 @@
       <default>false</default>
     </entry>
     <entry name="showNumber" type="Bool">
-      <default>true</default>
-    </entry>
-    <entry name="saverOnBattery" type="Bool">
-      <default>true</default>
-    </entry>
-    <entry name="balancedOnAc" type="Bool">
       <default>true</default>
     </entry>
   </group>

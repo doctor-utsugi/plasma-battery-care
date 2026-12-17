@@ -35,5 +35,11 @@ kwriteconfig6 --file powerdevilrc --group Battery --group Performance --key Powe
 
 The gear in the popup opens the settings: the charge limit (60 to 95%; charging starts
 again 5 points below it), the default length of a pause, whether the icon shows the number
-and the limit mark, and the automatic power profile on battery and on AC. The limit is
-stored in `~/.config/battery-care.conf`, so the timer uses it too.
+and the limit mark, and the automatic power profile on battery and on AC.
+
+The limit and the automatic profiles are the same settings System Settings uses: the limit
+is the kernel's `charge_control_end_threshold`, and the profiles are PowerDevil's keys in
+`powerdevilrc`. The widget reads them each time and keeps no copy of its own. While
+protection is paused the kernel reads 100, so the limit to come back to is kept in
+`~/.config/battery-care.conf`; if the limit is changed in System Settings, the helper picks
+it up there.

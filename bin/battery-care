@@ -22,7 +22,7 @@ Usage: battery-care <command>
   protect on                limit charging to ${LIMIT}%
   protect off <until>       charge to 100% until: day | week | forever
   profile <name>            power-saver | balanced | performance
-  limit <50-100>            set the protected charge limit
+  limit <50-99>             set the protected charge limit
   autoprofile <battery|ac> <on|off>
                             switch to Power Save on battery / Balanced on AC
   check                     turn protection back on when a pause has expired
@@ -61,15 +61,19 @@ protect_off() {
 }
 
 set_limit() {
-    [[ ${1:-} =~ ^[0-9]+$ ]] && (( $1 >= 50 && $1 <= 100 )) || { usage >&2; exit 2; }
-    mkdir -p "$(dirname "$CONFIG")"
-    echo "LIMIT=$1" > "$CONFIG"
-    LIMIT=$1
+    [[ ${1:-} =~ ^[0-9]+$ ]] && (( $1 >= 50 && $1 <= 99 )) || { usage >&2; exit 2; }
     local threshold
     threshold=$(read_attr charge_control_end_threshold 100)
+    LIMIT=$1
     if (( threshold < 100 )) || [[ ! -f $PAUSE_FILE ]]; then
         set_threshold "$LIMIT"
     fi
+    save_limit
+}
+
+save_limit() {
+    mkdir -p "$(dirname "$CONFIG")"
+    echo "LIMIT=$LIMIT" > "$CONFIG"
 }
 
 autoprofile() {
@@ -84,8 +88,15 @@ autoprofile() {
         off) kwriteconfig6 --file powerdevilrc --group "$group" --group Performance --key PowerProfile --delete ;;
         *) usage >&2; exit 2 ;;
     esac
-    busctl --user call org.kde.Solid.PowerManagement /org/kde/Solid/PowerManagement \
-        org.kde.Solid.PowerManagement refreshStatus >/dev/null 2>&1 || true
+    local method
+    for method in reparseConfiguration refreshStatus; do
+        busctl --user call org.kde.Solid.PowerManagement /org/kde/Solid/PowerManagement \
+            org.kde.Solid.PowerManagement "$method" >/dev/null 2>&1 || true
+    done
+}
+
+powerdevil_profile() {
+    kreadconfig6 --file powerdevilrc --group "$1" --group Performance --key PowerProfile 2>/dev/null
 }
 
 check() {
@@ -101,7 +112,13 @@ status() {
     local threshold protected paused="null"
     threshold=$(read_attr charge_control_end_threshold 100)
     protected=false
-    (( threshold < 100 )) && protected=true
+    if (( threshold < 100 )); then
+        protected=true
+        if (( threshold != LIMIT && threshold >= 50 )); then
+            LIMIT=$threshold
+            save_limit
+        fi
+    fi
     if [[ $protected == false && -f $PAUSE_FILE ]]; then
         local until
         until=$(<"$PAUSE_FILE")
@@ -113,6 +130,9 @@ status() {
     printf '"health":%s,"cycles":%s,"acOnline":%s,' \
         "$(( $(read_attr energy_full) * 100 / $(read_attr energy_full_design 1) ))" "$(read_attr cycle_count)" \
         "$( [[ $(cat "$AC/online" 2>/dev/null) == 1 ]] && echo true || echo false )"
+    printf '"saverOnBattery":%s,"balancedOnAc":%s,' \
+        "$( [[ $(powerdevil_profile Battery) == power-saver ]] && echo true || echo false )" \
+        "$( [[ $(powerdevil_profile AC) == balanced ]] && echo true || echo false )"
     printf '"profile":"%s","limit":%s,"threshold":%s,"protected":%s,"pausedUntil":%s}\n' \
         "$(current_profile)" "$LIMIT" "$threshold" "$protected" "$paused"
 }

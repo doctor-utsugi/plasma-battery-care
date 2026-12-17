@@ -74,11 +74,13 @@ PlasmoidItem {
     }
 
     function profileHint() {
-        if (cfg.saverOnBattery && cfg.balancedOnAc)
+        const saver = info.saverOnBattery === true;
+        const balanced = info.balancedOnAc === true;
+        if (saver && balanced)
             return i18n("Switches to Power Save when you unplug, back to Balanced when you plug in.");
-        if (cfg.saverOnBattery)
+        if (saver)
             return i18n("Switches to Power Save when you unplug.");
-        if (cfg.balancedOnAc)
+        if (balanced)
             return i18n("Switches to Balanced when you plug in.");
         return "";
     }
@@ -114,19 +116,6 @@ PlasmoidItem {
     onExpandedChanged: {
         if (expanded)
             refresh();
-    }
-
-    Connections {
-        target: Plasmoid.configuration
-        function onChargeLimitChanged() {
-            root.run("limit " + root.cfg.chargeLimit);
-        }
-        function onSaverOnBatteryChanged() {
-            root.run("autoprofile battery " + (root.cfg.saverOnBattery ? "on" : "off"));
-        }
-        function onBalancedOnAcChanged() {
-            root.run("autoprofile ac " + (root.cfg.balancedOnAc ? "on" : "off"));
-        }
     }
 
     P5Support.DataSource {

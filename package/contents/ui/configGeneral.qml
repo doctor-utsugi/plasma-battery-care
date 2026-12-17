@@ -3,16 +3,68 @@ import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
+import org.kde.plasma.plasma5support as P5Support
 
+// The charge limit and the automatic power profiles are read from the system each time
+// this page opens and written straight back, so they match System Settings.
 KCM.SimpleKCM {
-    property int cfg_chargeLimit
+    id: page
+
     property string cfg_defaultPause
     property bool cfg_showLimitMark
     property bool cfg_showNumber
-    property bool cfg_saverOnBattery
-    property bool cfg_balancedOnAc
+
+    readonly property string helper: "$HOME/.local/bin/battery-care"
+    property var system: null
+    property int chargeLimit: 80
+    property bool saverOnBattery: true
+    property bool balancedOnAc: true
+
+    readonly property bool unsavedChanges: system !== null
+        && (chargeLimit !== system.limit
+            || saverOnBattery !== system.saverOnBattery
+            || balancedOnAc !== system.balancedOnAc)
+
+    function saveConfig() {
+        if (!unsavedChanges)
+            return;
+        const steps = [];
+        if (chargeLimit !== system.limit)
+            steps.push(helper + " limit " + chargeLimit);
+        if (saverOnBattery !== system.saverOnBattery)
+            steps.push(helper + " autoprofile battery " + (saverOnBattery ? "on" : "off"));
+        if (balancedOnAc !== system.balancedOnAc)
+            steps.push(helper + " autoprofile ac " + (balancedOnAc ? "on" : "off"));
+        // Detached so it finishes even when OK closes this window straight away.
+        exec.connectSource("(" + steps.join("; ") + "; " + helper + " status) >/dev/null 2>&1 &");
+        system = { limit: chargeLimit, saverOnBattery: saverOnBattery, balancedOnAc: balancedOnAc };
+    }
+
+    P5Support.DataSource {
+        id: exec
+        engine: "executable"
+        connectedSources: []
+        onNewData: (source, data) => {
+            disconnectSource(source);
+            if (!source.endsWith(" status"))
+                return;
+            try {
+                const s = JSON.parse(data.stdout);
+                page.chargeLimit = Math.max(60, Math.min(95, s.limit));
+                page.saverOnBattery = s.saverOnBattery;
+                page.balancedOnAc = s.balancedOnAc;
+                page.system = { limit: page.chargeLimit, saverOnBattery: s.saverOnBattery, balancedOnAc: s.balancedOnAc };
+            } catch (e) {
+                console.warn("battery-care: bad status output", data.stdout, data.stderr);
+            }
+        }
+    }
+
+    Component.onCompleted: exec.connectSource(helper + " status")
 
     Kirigami.FormLayout {
+        enabled: page.system !== null
+
         RowLayout {
             Kirigami.FormData.label: i18n("Charge limit:")
             QQC2.Slider {
@@ -22,17 +74,17 @@ KCM.SimpleKCM {
                 to: 95
                 stepSize: 5
                 snapMode: QQC2.Slider.SnapAlways
-                value: cfg_chargeLimit
-                onMoved: cfg_chargeLimit = value
+                value: page.chargeLimit
+                onMoved: page.chargeLimit = value
             }
             QQC2.Label {
-                text: i18n("%1%", limit.value)
+                text: i18n("%1%", page.chargeLimit)
                 font.bold: true
             }
         }
 
         QQC2.Label {
-            text: i18n("Stops charging here and starts again below %1%.", limit.value - 5)
+            text: i18n("Stops charging here and starts again below %1%. The same limit as in System Settings.", page.chargeLimit - 5)
             opacity: 0.7
         }
 
@@ -65,14 +117,19 @@ KCM.SimpleKCM {
         QQC2.CheckBox {
             Kirigami.FormData.label: i18n("Power profile:")
             text: i18n("Power Save on battery")
-            checked: cfg_saverOnBattery
-            onToggled: cfg_saverOnBattery = checked
+            checked: page.saverOnBattery
+            onToggled: page.saverOnBattery = checked
         }
 
         QQC2.CheckBox {
             text: i18n("Balanced when plugged in")
-            checked: cfg_balancedOnAc
-            onToggled: cfg_balancedOnAc = checked
+            checked: page.balancedOnAc
+            onToggled: page.balancedOnAc = checked
+        }
+
+        QQC2.Label {
+            text: i18n("Shared with System Settings › Power Management.")
+            opacity: 0.7
         }
     }
 }
