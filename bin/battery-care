@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Battery status, charge limit and power profile helper for the Battery Care plasmoid.
+set -euo pipefail
+
+BAT=${BATTERY_CARE_DEVICE:-/sys/class/power_supply/macsmc-battery}
+LIMIT=${BATTERY_CARE_LIMIT:-80}
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/battery-care
+PAUSE_FILE=$STATE_DIR/paused-until
+THRESHOLD=$BAT/charge_control_end_threshold
+
+PPD=(net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile)
+
+usage() {
+    cat <<EOF
+Usage: battery-care <command>
+  status                    print battery, profile and protection state as JSON
+  protect on                limit charging to ${LIMIT}%
+  protect off <until>       charge to 100% until: day | week | forever
+  profile <name>            power-saver | balanced | performance
+  check                     turn protection back on when a pause has expired
+EOF
+}
+
+read_attr() { cat "$BAT/$1" 2>/dev/null || echo "${2:-0}"; }
+
+set_threshold() {
+    if ! echo "$1" > "$THRESHOLD" 2>/dev/null; then
+        echo "battery-care: cannot write $THRESHOLD (is the udev rule installed?)" >&2
+        exit 1
+    fi
+}
+
+current_profile() {
+    busctl --system get-property "${PPD[@]}" 2>/dev/null | sed -E 's/^s "(.*)"$/\1/' || echo unknown
+}
+
+protect_on() {
+    set_threshold "$LIMIT"
+    rm -f "$PAUSE_FILE"
+}
+
+protect_off() {
+    local until
+    case "${1:-}" in
+        day) until=$(( $(date +%s) + 86400 )) ;;
+        week) until=$(( $(date +%s) + 7 * 86400 )) ;;
+        forever) until=forever ;;
+        *) usage >&2; exit 2 ;;
+    esac
+    set_threshold 100
+    mkdir -p "$STATE_DIR"
+    echo "$until" > "$PAUSE_FILE"
+}
+
+check() {
+    [[ -f $PAUSE_FILE ]] || return 0
+    local until
+    until=$(<"$PAUSE_FILE")
+    if [[ $until != forever && $until =~ ^[0-9]+$ ]] && (( $(date +%s) >= until )); then
+        protect_on
+    fi
+}
+
+status() {
+    local threshold protected paused="null"
+    threshold=$(read_attr charge_control_end_threshold 100)
+    protected=false
+    (( threshold < 100 )) && protected=true
+    if [[ $protected == false && -f $PAUSE_FILE ]]; then
+        local until
+        until=$(<"$PAUSE_FILE")
+        if [[ $until == forever ]]; then paused='"forever"'; else paused=$until; fi
+    fi
+    printf '{"capacity":%s,"status":"%s","powerMicroWatts":%s,"timeToEmpty":%s,"timeToFull":%s,' \
+        "$(read_attr capacity)" "$(read_attr status Unknown)" "$(read_attr power_now)" \
+        "$(read_attr time_to_empty_now)" "$(read_attr time_to_full_now)"
+    printf '"health":%s,"cycles":%s,' \
+        "$(( $(read_attr energy_full) * 100 / $(read_attr energy_full_design 1) ))" "$(read_attr cycle_count)"
+    printf '"profile":"%s","limit":%s,"threshold":%s,"protected":%s,"pausedUntil":%s}\n' \
+        "$(current_profile)" "$LIMIT" "$threshold" "$protected" "$paused"
+}
+
+case "${1:-}" in
+    status) status ;;
+    protect)
+        case "${2:-}" in
+            on) protect_on ;;
+            off) protect_off "${3:-}" ;;
+            *) usage >&2; exit 2 ;;
+        esac ;;
+    profile)
+        case "${2:-}" in
+            power-saver|balanced|performance) busctl --system set-property "${PPD[@]}" s "$2" ;;
+            *) usage >&2; exit 2 ;;
+        esac ;;
+    check) check ;;
+    *) usage >&2; exit 2 ;;
+esac

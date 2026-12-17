@@ -1,0 +1,24 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "doctor-utsugi"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Battery level, power profile and a charge limit you can pause for a day, a week or for good",
+        "EnabledByDefault": true,
+        "FormFactors": [
+            "desktop",
+            "tablet"
+        ],
+        "Icon": "battery-080",
+        "Id": "io.github.doctorutsugi.batterycare",
+        "License": "GPL-2.0+",
+        "Name": "Battery Care",
+        "Version": "1.0.0",
+        "Website": "https://github.com/doctor-utsugi/plasma-battery-care"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

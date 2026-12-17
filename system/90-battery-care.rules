@@ -1,0 +1,2 @@
+# Let members of wheel change the charge limit without root.
+SUBSYSTEM=="power_supply", KERNEL=="macsmc-battery", RUN+="/usr/bin/chgrp wheel /sys%p/charge_control_end_threshold", RUN+="/usr/bin/chmod g+w /sys%p/charge_control_end_threshold"

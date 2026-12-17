@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Install the helper, the udev rule, the expiry timer and the plasmoid for the current user.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+install -Dm755 bin/battery-care "$HOME/.local/bin/battery-care"
+
+sudo install -Dm644 system/90-battery-care.rules /etc/udev/rules.d/90-battery-care.rules
+sudo udevadm control --reload
+sudo udevadm trigger --action=change --subsystem-match=power_supply
+
+install -Dm644 systemd/battery-care-check.service "$HOME/.config/systemd/user/battery-care-check.service"
+install -Dm644 systemd/battery-care-check.timer "$HOME/.config/systemd/user/battery-care-check.timer"
+systemctl --user daemon-reload
+systemctl --user enable --now battery-care-check.timer
+
+if kpackagetool6 -t Plasma/Applet -s io.github.doctorutsugi.batterycare >/dev/null 2>&1; then
+    kpackagetool6 -t Plasma/Applet -u package
+else
+    kpackagetool6 -t Plasma/Applet -i package
+fi
+
+echo "Installed. Add \"Battery Care\" to the panel, or restart plasmashell to reload an existing one."

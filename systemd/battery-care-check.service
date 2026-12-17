@@ -1,0 +1,6 @@
+[Unit]
+Description=Turn battery protection back on when its pause has expired
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/battery-care check

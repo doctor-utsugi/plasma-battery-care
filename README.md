@@ -1,0 +1,37 @@
+# Battery Care
+
+A Plasma 6 battery widget for Apple Silicon Macs running Asahi Linux. It shows the
+battery level, lets you pick the power profile and has a switch for battery protection,
+which stops charging at 80%.
+
+Turning protection off asks how long for: until tomorrow (the default), until next week,
+or indefinitely. A user timer turns it back on when the time is up, even if the widget
+is not on the panel.
+
+## Pieces
+
+- `bin/battery-care`: helper the widget calls. `battery-care status` prints JSON;
+  `protect on`, `protect off day|week|forever`, `profile <name>` and `check` change things.
+- `system/90-battery-care.rules`: lets the `wheel` group write
+  `charge_control_end_threshold`, so no root prompt is needed.
+- `systemd/battery-care-check.timer`: runs `battery-care check` every 5 minutes.
+- `package/`: the plasmoid (`io.github.doctorutsugi.batterycare`).
+
+Asahi already stores the last charge limit in `/etc/udev/macsmc-battery.conf` and
+restores it at boot, so the setting survives reboots.
+
+To switch to Power Save on unplug, set it in System Settings → Power Management →
+On Battery, or:
+
+```bash
+kwriteconfig6 --file powerdevilrc --group Battery --group Performance --key PowerProfile power-saver
+```
+
+## Install
+
+```bash
+./install.sh
+```
+
+Set `BATTERY_CARE_LIMIT` in the environment to use a limit other than 80. The Apple SMC
+may only accept 80 and 100.
