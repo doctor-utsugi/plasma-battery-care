@@ -14,7 +14,7 @@ PlasmoidItem {
     readonly property var cfg: Plasmoid.configuration
     property var info: ({})
 
-    readonly property int capacity: info.capacity ?? 0
+    readonly property int capacity: cfg.designPercent && info.designCapacity !== undefined ? info.designCapacity : (info.capacity ?? 0)
     readonly property var acData: power.data["AC Adapter"]
     readonly property bool pluggedIn: acData && acData["Plugged in"] !== undefined ? acData["Plugged in"] : info.acOnline === true
     readonly property bool charging: info.status === "Charging"
@@ -43,7 +43,7 @@ PlasmoidItem {
             return t ? i18n("Charging, full in %1", t) : i18n("Charging");
         }
         case "Discharging": {
-            if (pluggedIn && info.protected && capacity > info.threshold)
+            if (pluggedIn && info.protected && info.capacity > info.threshold)
                 return i18n("Plugged in, running on battery down to %1%", info.threshold);
             const t = duration(info.timeToEmpty);
             return t ? i18n("%1 left", t) : i18n("On battery");

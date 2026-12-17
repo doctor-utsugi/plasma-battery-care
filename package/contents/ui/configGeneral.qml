@@ -13,6 +13,7 @@ KCM.SimpleKCM {
     property string cfg_defaultPause
     property bool cfg_showLimitMark
     property bool cfg_showNumber
+    property bool cfg_designPercent
 
     readonly property string helper: "$HOME/.local/bin/battery-care"
     property var system: null
@@ -121,6 +122,19 @@ KCM.SimpleKCM {
             text: i18n("Show the number")
             checked: cfg_showNumber
             onToggled: cfg_showNumber = checked
+        }
+
+        QQC2.CheckBox {
+            text: i18n("Count against the capacity when new")
+            checked: cfg_designPercent
+            onToggled: cfg_designPercent = checked
+        }
+
+        QQC2.Label {
+            text: i18n("A worn battery then never reaches 100%: the number shows the charge it really holds.")
+            opacity: 0.7
+            wrapMode: Text.WordWrap
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 20
         }
 
         QQC2.CheckBox {

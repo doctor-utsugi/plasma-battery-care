@@ -40,6 +40,15 @@ Usage: battery-care <command>
 EOF
 }
 
+# Replaces a small state file in one step, so a concurrent reader never sees it half written.
+write_file() {
+    mkdir -p "$(dirname "$1")"
+    local tmp
+    tmp=$(mktemp "$1.XXXXXX")
+    echo "$2" > "$tmp"
+    mv -f "$tmp" "$1"
+}
+
 read_attr() { cat "$BAT/$1" 2>/dev/null || echo "${2:-0}"; }
 
 supported() { [[ -e $THRESHOLD ]]; }
@@ -54,8 +63,7 @@ set_threshold() {
         echo "battery-care: cannot write $THRESHOLD (is the udev rule installed?)" >&2
         exit 1
     fi
-    mkdir -p "$STATE_DIR"
-    echo "$1" > "$APPLIED_FILE"
+    write_file "$APPLIED_FILE" "$1"
     # Keep System Settings' copy of the limit in step where PowerDevil stores one.
     if [[ -n $(kreadconfig6 --file powerdevilrc --group BatteryManagement --key BatteryChargeStopThreshold 2>/dev/null) ]]; then
         kwriteconfig6 --file powerdevilrc --group BatteryManagement --key BatteryChargeStopThreshold "$1"
@@ -70,16 +78,16 @@ sync_state() {
     supported || return 0
     local threshold applied
     threshold=$(read_attr charge_control_end_threshold 100)
-    [[ -f $APPLIED_FILE ]] || { mkdir -p "$STATE_DIR"; echo "$threshold" > "$APPLIED_FILE"; return 0; }
-    applied=$(<"$APPLIED_FILE")
+    applied=$(cat "$APPLIED_FILE" 2>/dev/null || true)
+    [[ $applied =~ ^[0-9]+$ ]] || { write_file "$APPLIED_FILE" "$threshold"; return 0; }
     (( threshold == applied )) && return 0
     if (( threshold == 100 && applied < 100 )) && (( $(stat -c %Y "$APPLIED_FILE") < $(boot_time) )); then
         set_threshold "$applied"
         return 0
     fi
-    echo "$threshold" > "$APPLIED_FILE"
+    write_file "$APPLIED_FILE" "$threshold"
     if (( threshold == 100 )); then
-        [[ -f $PAUSE_FILE ]] || echo forever > "$PAUSE_FILE"
+        [[ -f $PAUSE_FILE ]] || write_file "$PAUSE_FILE" forever
     else
         rm -f "$PAUSE_FILE"
         if (( threshold != LIMIT && threshold >= 50 )); then
@@ -128,6 +136,42 @@ health() {
     fi
 }
 
+# Charge measured against the capacity the battery had when new.
+design_capacity() {
+    local value
+    if [[ -e $BAT/energy_full_design ]]; then
+        value=$(ratio energy_now energy_full_design 100 "$(read_attr capacity)")
+    else
+        value=$(ratio charge_now charge_full_design 100 "$(read_attr capacity)")
+    fi
+    (( value > 100 )) && value=100
+    echo "$value"
+}
+
+# UPower smooths over drivers that report odd figures, as the Intel Macs' battery does.
+declare -A UP=()
+load_upower() {
+    local path key value
+    path=$(busctl --system call org.freedesktop.UPower /org/freedesktop/UPower \
+        org.freedesktop.UPower EnumerateDevices 2>/dev/null | grep -o '"/[^"]*battery_[^"]*"' | head -1 | tr -d '"')
+    [[ -n $path ]] || return 0
+    while read -r key value; do
+        UP[$key]=$value
+    done < <(paste -d' ' <(printf '%s\n' Percentage Capacity TimeToEmpty TimeToFull) \
+        <(busctl --system get-property org.freedesktop.UPower "$path" org.freedesktop.UPower.Device \
+            Percentage Capacity TimeToEmpty TimeToFull 2>/dev/null | awk '{print $2}'))
+}
+
+# Rounded UPower value when it is positive, otherwise the fallback.
+up_or() {
+    local value=${UP[$1]:-}
+    if [[ $value =~ ^[0-9.]+$ ]] && awk -v v="$value" 'BEGIN {exit !(v > 0)}'; then
+        LC_NUMERIC=C awk -v v="$value" 'BEGIN {printf "%d\n", v + 0.5}'
+    else
+        echo "$2"
+    fi
+}
+
 current_profile() {
     busctl --system get-property "${PPD[@]}" 2>/dev/null | sed -E 's/^s "(.*)"$/\1/' || echo unknown
 }
@@ -148,8 +192,7 @@ protect_off() {
     esac
     require_support
     set_threshold 100
-    mkdir -p "$STATE_DIR"
-    echo "$until" > "$PAUSE_FILE"
+    write_file "$PAUSE_FILE" "$until"
 }
 
 set_limit() {
@@ -165,8 +208,7 @@ set_limit() {
 }
 
 save_limit() {
-    mkdir -p "$(dirname "$CONFIG")"
-    echo "LIMIT=$LIMIT" > "$CONFIG"
+    write_file "$CONFIG" "LIMIT=$LIMIT"
 }
 
 autoprofile() {
@@ -205,6 +247,7 @@ check() {
 status() {
     local threshold protected=false paused="null" restart="null"
     sync_state
+    load_upower
     threshold=$(read_attr charge_control_end_threshold 100)
     (( threshold < 100 )) && protected=true
     if [[ -e $BAT/charge_control_start_threshold ]] && (( $(read_attr charge_control_start_threshold) > 0 )); then
@@ -216,10 +259,10 @@ status() {
         if [[ $until == forever ]]; then paused='"forever"'; else paused=$until; fi
     fi
     printf '{"capacity":%s,"status":"%s","powerMicroWatts":%s,"timeToEmpty":%s,"timeToFull":%s,' \
-        "$(read_attr capacity)" "$(read_attr status Unknown)" "$(power_uw)" \
-        "$(time_to empty)" "$(time_to full)"
-    printf '"health":%s,"cycles":%s,"acOnline":%s,' \
-        "$(health)" "$(read_attr cycle_count)" \
+        "$(up_or Percentage "$(read_attr capacity)")" "$(read_attr status Unknown)" "$(power_uw)" \
+        "$(up_or TimeToEmpty "$(time_to empty)")" "$(up_or TimeToFull "$(time_to full)")"
+    printf '"designCapacity":%s,"health":%s,"cycles":%s,"acOnline":%s,' \
+        "$(design_capacity)" "$(up_or Capacity "$(health)")" "$(read_attr cycle_count)" \
         "$( [[ $(cat "$AC/online" 2>/dev/null) == 1 ]] && echo true || echo false )"
     printf '"saverOnBattery":%s,"balancedOnAc":%s,' \
         "$( [[ $(powerdevil_profile Battery) == power-saver ]] && echo true || echo false )" \
