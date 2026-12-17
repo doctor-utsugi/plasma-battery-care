@@ -124,7 +124,7 @@ PlasmoidItem {
         hoverEnabled: true
         onClicked: root.expanded = !root.expanded
 
-        // Drawn on an 36x18 grid scaled by k, so it matches the tray icons' height.
+        // Drawn on a 28x18 grid scaled by k, so it matches the tray icons' height.
         Item {
             id: battery
             readonly property real k: height / 18
@@ -135,70 +135,66 @@ PlasmoidItem {
             readonly property color fill: root.capacity <= 10 ? Kirigami.Theme.negativeTextColor
                 : warn ? Kirigami.Theme.neutralTextColor : fg
             readonly property color ink: warn ? "#202326" : bg
-            readonly property real innerW: 27.5 * k
             readonly property bool charging: root.info.status === "Charging"
 
             anchors.centerIn: parent
             height: Math.round(Math.min(compact.height, Kirigami.Units.iconSizes.smallMedium) * 18 / 22)
-            width: Math.round(36 * k)
-
-            FontMetrics {
-                id: metrics
-                font: label.font
-            }
+            width: Math.round(28 * k)
 
             Rectangle {
-                x: 0.75 * battery.k
-                y: 1.75 * battery.k
-                width: 31.5 * battery.k
-                height: 14.5 * battery.k
-                radius: 4 * battery.k
-                color: Qt.rgba(battery.fg.r, battery.fg.g, battery.fg.b, battery.dark ? 0.22 : 0.16)
+                y: 2.5 * battery.k
+                width: 24 * battery.k
+                height: 13 * battery.k
+                radius: 3.5 * battery.k
+                color: Qt.rgba(battery.fg.r, battery.fg.g, battery.fg.b, battery.dark ? 0.3 : 0.2)
             }
 
             Rectangle {
                 visible: !root.pluggedIn
-                x: 33 * battery.k
+                x: 25 * battery.k
                 y: 6.5 * battery.k
-                width: 2.25 * battery.k
+                width: 2 * battery.k
                 height: 5 * battery.k
-                radius: 1.1 * battery.k
-                color: Qt.rgba(battery.fg.r, battery.fg.g, battery.fg.b, battery.dark ? 0.35 : 0.3)
+                radius: battery.k
+                color: Qt.rgba(battery.fg.r, battery.fg.g, battery.fg.b, battery.dark ? 0.45 : 0.35)
             }
 
             Item {
                 id: inner
-                x: 2.75 * battery.k
-                y: 3.75 * battery.k
-                width: battery.innerW
-                height: 10.5 * battery.k
+                x: 1.5 * battery.k
+                y: 4 * battery.k
+                width: 21 * battery.k
+                height: 10 * battery.k
+
+                readonly property real limitX: width * (root.info.threshold ?? 80) / 100
 
                 Text {
                     id: label
-                    x: 13.75 * battery.k - width / 2
-                    y: (12.4 - 3.75) * battery.k - metrics.ascent
-                    text: root.capacity + "%"
+                    anchors.centerIn: parent
+                    text: root.capacity
                     color: battery.fg
                     font.bold: true
-                    font.pixelSize: Math.round(9.5 * battery.k)
-                    font.letterSpacing: -0.2 * battery.k
+                    font.pixelSize: Math.round(10 * battery.k)
                 }
 
-                Rectangle {
-                    id: limitMark
-                    visible: root.info.protected === true
-                    x: inner.width * (root.info.threshold ?? 80) / 100 - width
-                    width: Math.max(1, Math.round(battery.k))
-                    height: inner.height
-                    color: battery.fg
-                    opacity: 0.45
+                // Charge limit: short ticks at the top and bottom edges, clear of the digits.
+                Repeater {
+                    model: root.info.protected === true ? 2 : 0
+                    Rectangle {
+                        required property int index
+                        x: inner.limitX - width
+                        y: index === 0 ? 0 : inner.height - height
+                        width: Math.max(1, Math.round(battery.k))
+                        height: 2 * battery.k
+                        color: battery.fg
+                    }
                 }
 
                 Rectangle {
                     id: level
                     width: inner.width * Math.max(0, Math.min(100, root.capacity)) / 100
                     height: inner.height
-                    radius: 2.25 * battery.k
+                    radius: 2.2 * battery.k
                     color: battery.fill
                 }
 
@@ -215,13 +211,16 @@ PlasmoidItem {
                         font: label.font
                     }
 
-                    Rectangle {
-                        visible: limitMark.visible
-                        x: limitMark.x
-                        width: limitMark.width
-                        height: inner.height
-                        color: battery.ink
-                        opacity: 0.75
+                    Repeater {
+                        model: root.info.protected === true ? 2 : 0
+                        Rectangle {
+                            required property int index
+                            x: inner.limitX - width
+                            y: index === 0 ? 0 : inner.height - height
+                            width: Math.max(1, Math.round(battery.k))
+                            height: 2 * battery.k
+                            color: battery.ink
+                        }
                     }
                 }
             }
@@ -229,14 +228,14 @@ PlasmoidItem {
             Shape {
                 id: bolt
                 visible: root.pluggedIn
-                x: 29.3 * battery.k
-                y: 3.5 * battery.k
-                width: 7 * battery.k
-                height: 11 * battery.k
+                x: 22.4 * battery.k
+                y: 4.2 * battery.k
+                width: 6 * battery.k
+                height: 9.6 * battery.k
                 preferredRendererType: Shape.CurveRenderer
 
                 component BoltPath: ShapePath {
-                    scale: Qt.size(battery.k, battery.k)
+                    scale: Qt.size(battery.k * 0.86, battery.k * 0.86)
                     joinStyle: ShapePath.RoundJoin
                     fillColor: battery.charging ? battery.fg : battery.bg
                     startX: 4.2; startY: 0
@@ -250,11 +249,11 @@ PlasmoidItem {
 
                 BoltPath {
                     strokeColor: battery.bg
-                    strokeWidth: 2.6 * battery.k
+                    strokeWidth: 2.6
                 }
                 BoltPath {
                     strokeColor: battery.fg
-                    strokeWidth: 1 * battery.k
+                    strokeWidth: 1.1
                 }
             }
         }
