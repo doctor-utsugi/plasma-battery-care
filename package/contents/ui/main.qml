@@ -115,7 +115,7 @@ PlasmoidItem {
     ]
 
     onExpandedChanged: {
-        if (expanded)
+        if (root.expanded)
             refresh();
     }
 
