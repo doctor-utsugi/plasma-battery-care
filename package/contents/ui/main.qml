@@ -192,7 +192,8 @@ PlasmoidItem {
 
             BatteryGlyph {
                 Layout.alignment: Qt.AlignVCenter
-                height: Kirigami.Units.gridUnit * 2.4
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
+                Layout.preferredWidth: Math.round(Kirigami.Units.gridUnit * 2.4 * 28 / 18)
                 capacity: root.capacity
                 pluggedIn: root.pluggedIn
                 charging: root.charging
@@ -210,7 +211,7 @@ PlasmoidItem {
                 }
                 PlasmaComponents3.Label {
                     Layout.fillWidth: true
-                    elide: Text.ElideRight
+                    wrapMode: Text.WordWrap
                     text: root.statusText()
                 }
                 PlasmaComponents3.Label {

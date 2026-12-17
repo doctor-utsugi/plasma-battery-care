@@ -22,6 +22,23 @@ Window {
         show();
         raise();
         requestActivate();
+        if (group.checkedButton)
+            group.checkedButton.forceActiveFocus();
+    }
+
+    function step(delta) {
+        const buttons = group.buttons;
+        const at = buttons.indexOf(group.checkedButton);
+        const next = buttons[Math.max(0, Math.min(buttons.length - 1, at + delta))];
+        next.checked = true;
+        next.forceActiveFocus();
+    }
+
+    function confirm() {
+        if (!group.checkedButton)
+            return;
+        chosen(group.checkedButton.value);
+        close();
     }
 
     function when(days) {
@@ -91,6 +108,10 @@ Window {
                     QQC2.RadioButton {
                         id: radio
                         text: modelData.label
+                        Keys.onUpPressed: dialog.step(-1)
+                        Keys.onDownPressed: dialog.step(1)
+                        Keys.onReturnPressed: dialog.confirm()
+                        Keys.onEnterPressed: dialog.confirm()
                         QQC2.ButtonGroup.group: group
                         property string value: modelData.value
                     }
@@ -118,10 +139,7 @@ Window {
                 icon.name: "dialog-ok"
                 highlighted: true
                 enabled: group.checkedButton !== null
-                onClicked: {
-                    dialog.chosen(group.checkedButton.value);
-                    dialog.close();
-                }
+                onClicked: dialog.confirm()
             }
         }
     }
