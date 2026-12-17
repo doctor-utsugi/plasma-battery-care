@@ -36,6 +36,7 @@ Usage: battery-care <command>
   limit <50-99>             set the protected charge limit
   autoprofile <battery|ac> <on|off>
                             switch to Power Save on battery / Balanced on AC
+  dim battery <10-100|off>  screen brightness on battery
   check                     turn protection back on when a pause has expired
 EOF
 }
@@ -223,11 +224,45 @@ autoprofile() {
         off) kwriteconfig6 --file powerdevilrc --group "$group" --group Performance --key PowerProfile --delete ;;
         *) usage >&2; exit 2 ;;
     esac
+    reload_powerdevil
+}
+
+# Screen brightness PowerDevil switches to on battery; plugging in goes back to full.
+dim() {
+    [[ ${1:-} == battery ]] || { usage >&2; exit 2; }
+    local group
+    case "${2:-}" in
+        off)
+            kwriteconfig6 --file powerdevilrc --group Battery --group Display --key UseProfileSpecificDisplayBrightness --delete
+            kwriteconfig6 --file powerdevilrc --group Battery --group Display --key DisplayBrightness --delete
+            ;;
+        *)
+            [[ ${2:-} =~ ^[0-9]+$ ]] && (( $2 >= 10 && $2 <= 100 )) || { usage >&2; exit 2; }
+            kwriteconfig6 --file powerdevilrc --group Battery --group Display --key UseProfileSpecificDisplayBrightness true
+            kwriteconfig6 --file powerdevilrc --group Battery --group Display --key DisplayBrightness "$2"
+            if [[ $(kreadconfig6 --file powerdevilrc --group AC --group Display --key UseProfileSpecificDisplayBrightness) != true ]]; then
+                kwriteconfig6 --file powerdevilrc --group AC --group Display --key UseProfileSpecificDisplayBrightness true
+                kwriteconfig6 --file powerdevilrc --group AC --group Display --key DisplayBrightness 100
+            fi
+            ;;
+    esac
+    reload_powerdevil
+}
+
+reload_powerdevil() {
     local method
     for method in reparseConfiguration refreshStatus; do
         busctl --user call org.kde.Solid.PowerManagement /org/kde/Solid/PowerManagement \
             org.kde.Solid.PowerManagement "$method" >/dev/null 2>&1 || true
     done
+}
+
+dim_on_battery() {
+    if [[ $(kreadconfig6 --file powerdevilrc --group Battery --group Display --key UseProfileSpecificDisplayBrightness 2>/dev/null) == true ]]; then
+        kreadconfig6 --file powerdevilrc --group Battery --group Display --key DisplayBrightness --default 100
+    else
+        echo null
+    fi
 }
 
 powerdevil_profile() {
@@ -264,6 +299,7 @@ status() {
     printf '"designCapacity":%s,"health":%s,"cycles":%s,"acOnline":%s,' \
         "$(design_capacity)" "$(up_or Capacity "$(health)")" "$(read_attr cycle_count)" \
         "$( [[ $(cat "$AC/online" 2>/dev/null) == 1 ]] && echo true || echo false )"
+    printf '"dimOnBattery":%s,' "$(dim_on_battery)"
     printf '"saverOnBattery":%s,"balancedOnAc":%s,' \
         "$( [[ $(powerdevil_profile Battery) == power-saver ]] && echo true || echo false )" \
         "$( [[ $(powerdevil_profile AC) == balanced ]] && echo true || echo false )"
@@ -286,6 +322,7 @@ case "${1:-}" in
         esac ;;
     limit) set_limit "${2:-}" ;;
     autoprofile) autoprofile "${2:-}" "${3:-}" ;;
+    dim) dim "${2:-}" "${3:-}" ;;
     check) check ;;
     *) usage >&2; exit 2 ;;
 esac

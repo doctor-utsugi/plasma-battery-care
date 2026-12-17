@@ -22,11 +22,15 @@ KCM.SimpleKCM {
     property bool restarts: true
     property bool saverOnBattery: true
     property bool balancedOnAc: true
+    property bool dimOnBattery: false
+    property int dimLevel: 50
 
     readonly property bool unsavedChanges: system !== null
         && (chargeLimit !== system.limit
             || saverOnBattery !== system.saverOnBattery
-            || balancedOnAc !== system.balancedOnAc)
+            || balancedOnAc !== system.balancedOnAc
+            || dimOnBattery !== system.dimOnBattery
+            || (dimOnBattery && dimLevel !== system.dimLevel))
 
     function saveConfig() {
         if (!unsavedChanges)
@@ -38,9 +42,12 @@ KCM.SimpleKCM {
             steps.push(helper + " autoprofile battery " + (saverOnBattery ? "on" : "off"));
         if (balancedOnAc !== system.balancedOnAc)
             steps.push(helper + " autoprofile ac " + (balancedOnAc ? "on" : "off"));
+        if (dimOnBattery !== system.dimOnBattery || (dimOnBattery && dimLevel !== system.dimLevel))
+            steps.push(helper + " dim battery " + (dimOnBattery ? dimLevel : "off"));
         // Detached so it finishes even when OK closes this window straight away.
         exec.connectSource("(" + steps.join("; ") + "; " + helper + " status) >/dev/null 2>&1 &");
-        system = { limit: chargeLimit, saverOnBattery: saverOnBattery, balancedOnAc: balancedOnAc };
+        system = { limit: chargeLimit, saverOnBattery: saverOnBattery, balancedOnAc: balancedOnAc,
+                   dimOnBattery: dimOnBattery, dimLevel: dimLevel };
     }
 
     P5Support.DataSource {
@@ -58,7 +65,11 @@ KCM.SimpleKCM {
                 page.restarts = s.restartBelow !== null && s.restartBelow !== undefined;
                 page.saverOnBattery = s.saverOnBattery;
                 page.balancedOnAc = s.balancedOnAc;
-                page.system = { limit: page.chargeLimit, saverOnBattery: s.saverOnBattery, balancedOnAc: s.balancedOnAc };
+                page.dimOnBattery = s.dimOnBattery !== null && s.dimOnBattery !== undefined;
+                if (page.dimOnBattery)
+                    page.dimLevel = Math.max(10, Math.min(100, s.dimOnBattery));
+                page.system = { limit: page.chargeLimit, saverOnBattery: s.saverOnBattery, balancedOnAc: s.balancedOnAc,
+                                dimOnBattery: page.dimOnBattery, dimLevel: page.dimLevel };
             } catch (e) {
                 console.warn("battery-care: bad status output", data.stdout, data.stderr);
             }
@@ -148,6 +159,29 @@ KCM.SimpleKCM {
             text: i18n("Balanced when plugged in")
             checked: page.balancedOnAc
             onToggled: page.balancedOnAc = checked
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Screen:")
+            QQC2.CheckBox {
+                text: i18n("Dim on battery to")
+                checked: page.dimOnBattery
+                onToggled: page.dimOnBattery = checked
+            }
+            QQC2.Slider {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 8
+                enabled: page.dimOnBattery
+                from: 10
+                to: 100
+                stepSize: 10
+                snapMode: QQC2.Slider.SnapAlways
+                value: page.dimLevel
+                onMoved: page.dimLevel = value
+            }
+            QQC2.Label {
+                enabled: page.dimOnBattery
+                text: i18n("%1%", page.dimLevel)
+            }
         }
 
         QQC2.Label {
