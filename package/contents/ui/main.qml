@@ -124,95 +124,138 @@ PlasmoidItem {
         hoverEnabled: true
         onClicked: root.expanded = !root.expanded
 
+        // Drawn on an 36x18 grid scaled by k, so it matches the tray icons' height.
         Item {
             id: battery
-            readonly property real line: Math.max(1, Math.round(height / 12))
+            readonly property real k: height / 18
+            readonly property color fg: Kirigami.Theme.textColor
+            readonly property color bg: Kirigami.Theme.backgroundColor
+            readonly property bool dark: Kirigami.ColorUtils.brightnessForColor(bg) === Kirigami.ColorUtils.Dark
+            readonly property bool warn: root.capacity <= 20
+            readonly property color fill: root.capacity <= 10 ? Kirigami.Theme.negativeTextColor
+                : warn ? Kirigami.Theme.neutralTextColor : fg
+            readonly property color ink: warn ? "#202326" : bg
+            readonly property real innerW: 27.5 * k
+            readonly property bool charging: root.info.status === "Charging"
+
             anchors.centerIn: parent
-            height: Math.round(Math.min(compact.height * 0.62, Kirigami.Units.gridUnit * 1.5))
-            width: Math.round(height * 2.4) + nub.width
+            height: Math.round(Math.min(compact.height, Kirigami.Units.iconSizes.smallMedium) * 18 / 22)
+            width: Math.round(36 * k)
+
+            FontMetrics {
+                id: metrics
+                font: label.font
+            }
 
             Rectangle {
-                id: body
-                width: parent.width - nub.width
-                height: parent.height
-                radius: height * 0.22
-                color: "transparent"
-                border.width: battery.line
-                border.color: Kirigami.Theme.textColor
+                x: 0.75 * battery.k
+                y: 1.75 * battery.k
+                width: 31.5 * battery.k
+                height: 14.5 * battery.k
+                radius: 4 * battery.k
+                color: Qt.rgba(battery.fg.r, battery.fg.g, battery.fg.b, battery.dark ? 0.22 : 0.16)
+            }
 
-                Item {
-                    id: inner
-                    anchors.fill: parent
-                    anchors.margins: battery.line * 2
+            Rectangle {
+                visible: !root.pluggedIn
+                x: 33 * battery.k
+                y: 6.5 * battery.k
+                width: 2.25 * battery.k
+                height: 5 * battery.k
+                radius: 1.1 * battery.k
+                color: Qt.rgba(battery.fg.r, battery.fg.g, battery.fg.b, battery.dark ? 0.35 : 0.3)
+            }
 
-                    Rectangle {
-                        width: inner.width * Math.max(0, Math.min(100, root.capacity)) / 100
-                        height: inner.height
-                        radius: Math.max(0, body.radius - battery.line * 2)
-                        color: root.levelColor
-                    }
+            Item {
+                id: inner
+                x: 2.75 * battery.k
+                y: 3.75 * battery.k
+                width: battery.innerW
+                height: 10.5 * battery.k
 
-                    // Where charging stops while protection is on.
-                    Rectangle {
-                        visible: root.info.protected === true
-                        x: inner.width * (root.info.threshold ?? 100) / 100 - width / 2
-                        width: battery.line * 2
-                        height: inner.height
-                        color: Kirigami.Theme.textColor
-                        border.width: 1
-                        border.color: Qt.rgba(0, 0, 0, 0.6)
-                    }
+                Text {
+                    id: label
+                    x: 13.75 * battery.k - width / 2
+                    y: (12.4 - 3.75) * battery.k - metrics.ascent
+                    text: root.capacity + "%"
+                    color: battery.fg
+                    font.bold: true
+                    font.pixelSize: Math.round(9.5 * battery.k)
+                    font.letterSpacing: -0.2 * battery.k
                 }
 
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 1
+                Rectangle {
+                    id: limitMark
+                    visible: root.info.protected === true
+                    x: inner.width * (root.info.threshold ?? 80) / 100 - width
+                    width: Math.max(1, Math.round(battery.k))
+                    height: inner.height
+                    color: battery.fg
+                    opacity: 0.45
+                }
 
-                    Shape {
-                        id: bolt
-                        visible: root.pluggedIn
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: label.font.pixelSize
-                        width: height * 0.62
-                        preferredRendererType: Shape.CurveRenderer
+                Rectangle {
+                    id: level
+                    width: inner.width * Math.max(0, Math.min(100, root.capacity)) / 100
+                    height: inner.height
+                    radius: 2.25 * battery.k
+                    color: battery.fill
+                }
 
-                        ShapePath {
-                            scale: Qt.size(bolt.width / 10, bolt.height / 16)
-                            strokeWidth: 1.5
-                            strokeColor: root.info.status === "Charging" ? Qt.rgba(0, 0, 0, 0.7) : "white"
-                            fillColor: root.info.status === "Charging" ? "white" : "transparent"
-                            joinStyle: ShapePath.RoundJoin
-                            startX: 6; startY: 0
-                            PathLine { x: 0; y: 9 }
-                            PathLine { x: 4.5; y: 9 }
-                            PathLine { x: 3.5; y: 16 }
-                            PathLine { x: 10; y: 6.5 }
-                            PathLine { x: 5.5; y: 6.5 }
-                            PathLine { x: 6; y: 0 }
-                        }
-                    }
+                Item {
+                    width: level.width
+                    height: inner.height
+                    clip: true
 
                     Text {
-                        id: label
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.capacity + "%"
-                        color: "white"
-                        style: Text.Outline
-                        styleColor: Qt.rgba(0, 0, 0, 0.7)
-                        font.bold: true
-                        font.pixelSize: Math.round(body.height * 0.58)
+                        x: label.x
+                        y: label.y
+                        text: label.text
+                        color: battery.ink
+                        font: label.font
+                    }
+
+                    Rectangle {
+                        visible: limitMark.visible
+                        x: limitMark.x
+                        width: limitMark.width
+                        height: inner.height
+                        color: battery.ink
+                        opacity: 0.75
                     }
                 }
             }
 
-            Rectangle {
-                id: nub
-                anchors.left: body.right
-                anchors.verticalCenter: body.verticalCenter
-                width: Math.max(2, Math.round(body.height * 0.14))
-                height: Math.round(body.height * 0.42)
-                radius: width / 2
-                color: Kirigami.Theme.textColor
+            Shape {
+                id: bolt
+                visible: root.pluggedIn
+                x: 29.3 * battery.k
+                y: 3.5 * battery.k
+                width: 7 * battery.k
+                height: 11 * battery.k
+                preferredRendererType: Shape.CurveRenderer
+
+                component BoltPath: ShapePath {
+                    scale: Qt.size(battery.k, battery.k)
+                    joinStyle: ShapePath.RoundJoin
+                    fillColor: battery.charging ? battery.fg : battery.bg
+                    startX: 4.2; startY: 0
+                    PathLine { x: 0; y: 6.3 }
+                    PathLine { x: 3; y: 6.3 }
+                    PathLine { x: 2.4; y: 11 }
+                    PathLine { x: 7; y: 4.5 }
+                    PathLine { x: 4; y: 4.5 }
+                    PathLine { x: 4.2; y: 0 }
+                }
+
+                BoltPath {
+                    strokeColor: battery.bg
+                    strokeWidth: 2.6 * battery.k
+                }
+                BoltPath {
+                    strokeColor: battery.fg
+                    strokeWidth: 1 * battery.k
+                }
             }
         }
     }
